@@ -91,7 +91,10 @@ export function MakeScreen() {
   useEffect(() => {
     if (!imageFile) return setImageRgba(null)
     let live = true
-    fileToRgba(imageFile, params.width, params.height).then((r) => live && setImageRgba(r))
+    fileToRgba(imageFile, params.width, params.height).then(
+      (r) => live && setImageRgba(r),
+      () => live && (setImageRgba(null), flash('That file is not a picture this browser can open.')),
+    )
     return () => {
       live = false
     }
@@ -112,17 +115,19 @@ export function MakeScreen() {
   // Share is the main action on phones. The PNG is prepared on pointer-down so the share call
   // stays inside Safari's user-activation window; a refusal falls back to the download.
   function prepare() {
-    if (canvas.current) prepared.current = canvasToBlob(canvas.current)
+    if (!canvas.current) return
+    prepared.current = canvasToBlob(canvas.current)
+    prepared.current.catch(() => {}) // a press without a share must not leak a rejection; sharePicture handles it
   }
   async function sharePicture() {
     if (!canvas.current) return
-    const blob = await (prepared.current ?? canvasToBlob(canvas.current))
+    const ready = prepared.current ?? canvasToBlob(canvas.current)
     prepared.current = null
-    const file = new File([blob], fileName, { type: 'image/png' })
     const link = isShareable(params) ? `${location.origin}/?${encodeParams(params)}` : location.origin
     const credit = provenanceLine(params)
     const text = `A stereogram${credit ? ` (${credit})` : ''}. Look through it until the two dots become three. ${link}`
     try {
+      const file = new File([await ready], fileName, { type: 'image/png' })
       await navigator.share({ files: [file], title: 'Stereogram', text })
       track('key_action', { action: 'share', scene: sceneName, pattern: params.pattern })
       conversion('share')
@@ -133,7 +138,12 @@ export function MakeScreen() {
   }
   async function download() {
     if (!canvas.current) return
-    const blob = await canvasToBlob(canvas.current)
+    let blob: Blob
+    try {
+      blob = await canvasToBlob(canvas.current)
+    } catch {
+      return flash('The picture could not be saved. Try a smaller size.')
+    }
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     a.download = fileName
@@ -295,7 +305,7 @@ export function MakeScreen() {
             if (id.startsWith('lib:')) track('key_action', { action: 'pick_pattern', id: id.slice(4) })
           }}
         />
-        <input ref={tileFile} type="file" accept="image/*" data-testid="tile-file" className={params.pattern === 'image' ? `${field} mt-2` : 'sr-only'} aria-label="Pattern picture" onChange={async (e) => { const f = e.target.files?.[0]; setTileRgba(f ? await fileToTile(f) : null); track('key_action', { action: 'upload_tile' }) }} />
+        <input ref={tileFile} type="file" accept="image/*" data-testid="tile-file" className={params.pattern === 'image' ? `${field} mt-2` : 'sr-only'} aria-label="Pattern picture" onChange={async (e) => { const f = e.target.files?.[0]; try { setTileRgba(f ? await fileToTile(f) : null) } catch { setTileRgba(null); return flash('That file is not a picture this browser can open.') } track('key_action', { action: 'upload_tile' }) }} />
       </section>
 
       <details className="mt-6 rounded-md bg-paper-2 px-4 py-2">
