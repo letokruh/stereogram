@@ -130,10 +130,11 @@ export function StereogramView({ params, sources = {}, reveal = false, shimmer =
             seed: params.seed + frame * 7919,
             pattern,
           })
-      if (!canvasRef.current) return
+      // no 2D context (a lost or refused canvas, jsdom without canvas): nothing to draw on, and no rejection either
+      const ctx = canvasRef.current && c.getContext('2d')
+      if (!ctx) return setBusy(false)
       c.width = img.width
       c.height = img.height
-      const ctx = c.getContext('2d')!
       ctx.putImageData(new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height), 0, 0)
       if (params.helpers && !reveal) {
         const { left, right } = helperDots(img.width, params.eyeSeparation, params.depth)

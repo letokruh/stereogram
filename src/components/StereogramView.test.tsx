@@ -34,7 +34,7 @@ describe('library load failure', () => {
       const calls = fetch.mock.calls.length
       await userEvent.click(screen.getByRole('button', { name: /try again/i }))
       await waitFor(() => expect(fetch.mock.calls.length).toBeGreaterThan(calls))
-      await new Promise((r) => setTimeout(r, 0))
+      await new Promise((r) => setTimeout(r, 100)) // past the 40 ms render debounce
       expect(unhandled).not.toHaveBeenCalled()
     } finally {
       process.off('unhandledRejection', unhandled)
