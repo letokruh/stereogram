@@ -30,7 +30,8 @@ describe('library load failure', () => {
       render(<StereogramView params={DEFAULT_PARAMS} label="pic" />)
       const alert = await screen.findByRole('alert')
       expect(alert).toHaveTextContent(/could not load/i)
-      expect(screen.getByTestId('stereogram')).toHaveAttribute('data-busy', '0')
+      // the figure and the tile fail separately, then the 40 ms render debounce settles busy
+      await waitFor(() => expect(screen.getByTestId('stereogram')).toHaveAttribute('data-busy', '0'))
       const calls = fetch.mock.calls.length
       await userEvent.click(screen.getByRole('button', { name: /try again/i }))
       await waitFor(() => expect(fetch.mock.calls.length).toBeGreaterThan(calls))
