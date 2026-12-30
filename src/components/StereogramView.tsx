@@ -20,23 +20,39 @@ export function useResolved(params: Params, sources: Sources = {}) {
   const figureId = params.scene.kind === 'figure' ? params.scene.id : null
   const tileId = params.pattern.startsWith('lib:') ? params.pattern.slice(4) : null
 
+  // a failed load (offline, flaky network) records its id; retry() asks again
+  const [figureFailed, setFigureFailed] = useState<string | null>(null)
+  const [tileFailed, setTileFailed] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const retry = () => {
+    setFigureFailed(null)
+    setTileFailed(null)
+    setAttempt((n) => n + 1)
+  }
+
   useEffect(() => {
     if (!figureId) return
     let live = true
-    loadFigure(figureId).then((depth) => live && setFigure({ id: figureId, depth }))
+    loadFigure(figureId).then(
+      (depth) => live && setFigure({ id: figureId, depth }),
+      () => live && setFigureFailed(figureId),
+    )
     return () => {
       live = false
     }
-  }, [figureId])
+  }, [figureId, attempt])
 
   useEffect(() => {
     if (!tileId) return
     let live = true
-    loadPattern(tileId).then((rgba) => live && setTile({ id: tileId, rgba }))
+    loadPattern(tileId).then(
+      (rgba) => live && setTile({ id: tileId, rgba }),
+      () => live && setTileFailed(tileId),
+    )
     return () => {
       live = false
     }
-  }, [tileId])
+  }, [tileId, attempt])
 
   const depth = useMemo<DepthMap>(() => {
     const { width, height, scene, smooth, invert } = params
@@ -64,8 +80,10 @@ export function useResolved(params: Params, sources: Sources = {}) {
     return { kind: 'tile', tile: proceduralTile(p as Tile, separation(0, params.eyeSeparation, params.depth), params.seed) }
   }, [params.pattern, params.density, params.seed, params.eyeSeparation, params.depth, sources.tileRgba, tile])
 
-  const loading = (!!figureId && figure?.id !== figureId) || (!!tileId && tile?.id !== tileId)
-  return { depth, pattern, loading }
+  const figureDown = !!figureId && figureFailed === figureId
+  const tileDown = !!tileId && tileFailed === tileId
+  const loading = (!!figureId && figure?.id !== figureId && !figureDown) || (!!tileId && tile?.id !== tileId && !tileDown)
+  return { depth, pattern, loading, failed: figureDown || tileDown, retry }
 }
 
 interface Props {
@@ -84,7 +102,7 @@ interface Props {
 export function StereogramView({ params, sources = {}, reveal = false, shimmer = false, canvasRef: outerRef, label, testId = 'stereogram', className = '' }: Props) {
   const innerRef = useRef<HTMLCanvasElement>(null)
   const canvasRef = outerRef ?? innerRef
-  const { depth, pattern, loading } = useResolved(params, sources)
+  const { depth, pattern, loading, failed, retry } = useResolved(params, sources)
   const renderer = useMemo(createRenderer, [])
   useEffect(() => () => renderer.dispose(), [renderer])
   const [renders, setRenders] = useState(0)
@@ -137,15 +155,25 @@ export function StereogramView({ params, sources = {}, reveal = false, shimmer =
   }, [depth, pattern, loading, params.eyeSeparation, params.depth, params.mode, params.hiddenSurface, params.seed, params.helpers, reveal, renderer, frame, shimmer, canvasRef])
 
   return (
-    <canvas
-      ref={canvasRef}
-      data-testid={testId}
-      data-renders={renders}
-      data-busy={busy || loading ? '1' : '0'}
-      role="img"
-      aria-label={label}
-      className={`block w-full rounded-md bg-paper-2 ${className}`}
-      style={{ aspectRatio: `${params.width} / ${params.height}` }}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        data-testid={testId}
+        data-renders={renders}
+        data-busy={busy || loading ? '1' : '0'}
+        role="img"
+        aria-label={label}
+        className={`block w-full rounded-md bg-paper-2 ${className}`}
+        style={{ aspectRatio: `${params.width} / ${params.height}` }}
+      />
+      {failed && (
+        <p role="alert" className="mt-2 text-sm text-ink-soft">
+          Could not load the picture's figure or pattern. Check the connection.{' '}
+          <button type="button" onClick={retry} className="underline">
+            Try again
+          </button>
+        </p>
+      )}
+    </>
   )
 }

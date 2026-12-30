@@ -32,7 +32,9 @@ export const figureById = (id: string) => FIGURES.find((f) => f.id === id)
 export const patternById = (id: string) => PATTERNS.find((p) => p.id === id)
 
 async function fetchRgba(file: string): Promise<Rgba> {
-  const blob = await (await fetch(file)).blob()
+  const res = await fetch(file)
+  if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`)
+  const blob = await res.blob()
   const bmp = await createImageBitmap(blob)
   const c = document.createElement('canvas')
   c.width = bmp.width
@@ -47,16 +49,25 @@ async function fetchRgba(file: string): Promise<Rgba> {
 const depthCache = new Map<string, Promise<DepthMap>>()
 const tileCache = new Map<string, Promise<Rgba>>()
 
+/** Cache the load, but forget a failure so the next call (a retry, a later visit to the picker) fetches again. */
+function cached<T>(cache: Map<string, Promise<T>>, id: string, load: () => Promise<T>): Promise<T> {
+  let p = cache.get(id)
+  if (!p) {
+    p = load()
+    cache.set(id, p)
+    p.catch(() => cache.delete(id))
+  }
+  return p
+}
+
 export function loadFigure(id: string): Promise<DepthMap> {
   const f = figureById(id)
   if (!f) return Promise.reject(new Error(`unknown figure ${id}`))
-  if (!depthCache.has(id)) depthCache.set(id, fetchRgba(f.file).then((r) => depthFromRgba(r)))
-  return depthCache.get(id)!
+  return cached(depthCache, id, () => fetchRgba(f.file).then((r) => depthFromRgba(r)))
 }
 
 export function loadPattern(id: string): Promise<Rgba> {
   const p = patternById(id)
   if (!p) return Promise.reject(new Error(`unknown pattern ${id}`))
-  if (!tileCache.has(id)) tileCache.set(id, fetchRgba(p.file))
-  return tileCache.get(id)!
+  return cached(tileCache, id, () => fetchRgba(p.file))
 }
